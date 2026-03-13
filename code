@@ -1,0 +1,106 @@
+to ensure transparency and reproducibility of results.
+The repository includes the following files:
+•	humidity_prediction.py
+•	humidity_data.csv
+•	requirements.txt
+
+humidity_prediction.py
+
+Import warnings
+warnings.filterwarnings("ignore")
+
+import numpy as np
+import pandas as pd
+from sklearn.metrics import mean_absolute_percentage_error
+from sklearn.preprocessing import MinMaxScaler
+from statsmodels.tsa.arima.model import ARIMA
+from tensorflow.keras.models import Sequential
+from tensorflow.keras.layers import LSTM, Dense
+
+def create_sequences(data):
+X, y = [ ], [ ]
+for i in range(len(data) - 1):
+X.append(data[i])
+y.append(data[i + 1])
+return np.array(X), np.array(y)
+
+def predictive_alert(predicted_value):
+if predicted_value < 30:
+return "Irrigation ON"
+elif predicted_value > 85:
+return "Ventilation ON"
+else:
+return "No Action"
+Load Dataset
+data = pd.read_csv("humidity_data.csv")
+if "humidity" not in data.columns:
+raise ValueError("Dataset must contain a 'humidity' column.")
+
+humidity = data["humidity"].values.reshape(-1, 1)
+print(f"Total Observations: {len(humidity)}")
+
+
+# Train-Test Split (80% / 20%)
+
+train_size = int(len(humidity) * 0.8)
+train_raw = humidity[:train_size]
+test_raw = humidity[train_size:]
+
+ # ARIMA Model Training
+print("\nTraining ARIMA model...")
+arima_model = ARIMA(train_raw.flatten(), order=(2, 1, 2))
+arima_result = arima_model.fit()
+
+arima_forecast = arima_result.forecast(steps=len(test_raw))
+mape_arima = mean_absolute_percentage_error(test_raw, arima_forecast) * 100
+print(f"ARIMA MAPE: {mape_arima:.2f}%")
+
+
+# LSTM Model Training
+print("\nTraining LSTM model...")
+
+scaler = MinMaxScaler()
+train_scaled = scaler.fit_transform(train_raw)
+test_scaled = scaler.transform(test_raw)
+
+X_train, y_train = create_sequences(train_scaled)
+X_test, y_test = create_sequences(test_scaled)
+
+X_train = X_train.reshape((X_train.shape[0], 1, 1))
+X_test = X_test.reshape((X_test.shape[0], 1, 1))
+
+model = Sequential([
+LSTM(50, activation='relu', input_shape=(1, 1)),
+Dense(1)
+])
+
+model.compile(optimizer='adam', loss='mse')
+model.fit(X_train, y_train, epochs=20, verbose=0)
+lstm_pred_scaled = model.predict(X_test, verbose=0)
+lstm_pred = scaler.inverse_transform(lstm_pred_scaled)
+
+actual_lstm = test_raw[1:]
+mape_lstm = mean_absolute_percentage_error(actual_lstm, lstm_pred) * 100
+print(f"LSTM MAPE: {mape_lstm:.2f}%")
+
+# Performance Comparison
+improvement = ((mape_arima - mape_lstm) / mape_arima) * 100
+print(f"Performance Improvement: {improvement:.2f}%")
+
+# Example Predictive Alerts
+print("\nPredictive Alert Examples:")
+for value in [25, 60, 90]:
+decision = predictive_alert(value)
+print(f"Humidity = {value}% → {decision}")
+
+print("\nExecution completed successfully.")
+
+if __name__ == "__main__":
+main()
+requirements.txt
+numpy
+pandas
+scikit-learn
+statsmodels
+tensorflow
+
